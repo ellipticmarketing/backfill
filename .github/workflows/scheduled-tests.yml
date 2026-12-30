@@ -27,7 +27,7 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     # More than all step limits together. A job limit would end the run without a report.
-    timeout-minutes: 95
+    timeout-minutes: 100
     defaults:
       run:
         shell: bash .github/scripts/ci-shell.sh {0}
@@ -48,6 +48,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           FORCE: ${{ inputs.force }}
+          # The number of PHP versions below.
+          SETUPS: 4
         run: bash .github/scripts/ci-check.sh
 
       # ---- Steps of this repository. Each one has the same "if" and its own time limit. ----
@@ -67,12 +69,12 @@ jobs:
         timeout-minutes: 5
         run: composer update --prefer-dist --no-interaction --no-progress
 
-      # Setup ends here and the checks start. A run that fails above this line is repeated, at most
-      # 3 times. ci-check.sh finds this step by name. Do not rename it.
+      # The setup for a PHP version ends here and its checks start. All 4 have this step. A run in
+      # which one is missing is repeated, at most 3 times. ci-check.sh finds the steps by name.
       - name: Mark setup as finished
         if: steps.check.outputs.run != 'false'
         timeout-minutes: 1
-        run: echo "Testing $GITHUB_SHA"
+        run: echo "Testing with PHP 8.2"
 
       # Only reports. To fix the style, run "composer format" and commit the result.
       - name: Check code style
@@ -101,6 +103,11 @@ jobs:
           extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite3, pdo_sqlite, bcmath, soap, intl, gd, exif, iconv, imagick, fileinfo
           coverage: none
 
+      - name: Mark setup as finished
+        if: ${{ !cancelled() && steps.php83.outcome == 'success' }}
+        timeout-minutes: 1
+        run: echo "Testing with PHP 8.3"
+
       - name: Test with PHP 8.3
         if: ${{ !cancelled() && steps.php83.outcome == 'success' }}
         timeout-minutes: 10
@@ -121,6 +128,11 @@ jobs:
           extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite3, pdo_sqlite, bcmath, soap, intl, gd, exif, iconv, imagick, fileinfo
           coverage: none
 
+      - name: Mark setup as finished
+        if: ${{ !cancelled() && steps.php84.outcome == 'success' }}
+        timeout-minutes: 1
+        run: echo "Testing with PHP 8.4"
+
       - name: Test with PHP 8.4
         if: ${{ !cancelled() && steps.php84.outcome == 'success' }}
         timeout-minutes: 10
@@ -140,6 +152,11 @@ jobs:
           php-version: '8.5'
           extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite3, pdo_sqlite, bcmath, soap, intl, gd, exif, iconv, imagick, fileinfo
           coverage: none
+
+      - name: Mark setup as finished
+        if: ${{ !cancelled() && steps.php85.outcome == 'success' }}
+        timeout-minutes: 1
+        run: echo "Testing with PHP 8.5"
 
       - name: Test with PHP 8.5
         if: ${{ !cancelled() && steps.php85.outcome == 'success' }}
