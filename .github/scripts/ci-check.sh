@@ -12,12 +12,12 @@ SCAN_STEP='Scan new commits for secrets'
 workflow="${GITHUB_WORKFLOW_REF%%@*}"
 runs_url="repos/$GITHUB_REPOSITORY/actions/workflows/${workflow##*/}/runs"
 
-# Lists finished runs of this workflow on this branch, as "<run id> <commit>": the newest commit
-# first and, per commit, the oldest run first, because later runs of a tested commit only skipped.
+# Lists finished runs of this workflow on this branch, as "<run id> <commit> <conclusion>": the
+# newest commit first and, per commit, the oldest run first, because later runs of a tested commit only skipped.
 # Only success and failure can count: a cancelled or timed-out run tested nothing.
 list_runs() {
   gh api --paginate -X GET "$runs_url" -f branch="$GITHUB_REF_NAME" -f status=completed -f per_page=100 "$@" \
-    --jq '.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure") | "\(.id) \(.head_sha)"' \
+    --jq '.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure") | "\(.id) \(.head_sha) \(.conclusion)"' \
     | awk '!($2 in runs) { order[++n] = $2 } { runs[$2] = $0 "\n" runs[$2] }
         END { for (i = 1; i <= n; i++) printf "%s", runs[order[i]] }'
 }
@@ -46,7 +46,14 @@ if [ "${FORCE:-}" = true ]; then
 else
   unreported=0
   same_commit="$(list_runs -f head_sha="$GITHUB_SHA")"
-  while read -r id _; do
+  # A successful run is proof by itself: it passed, or it skipped because an earlier run had tested
+  # the commit. This needs no step results, which GitHub deletes after some months.
+  skip_proof="$(awk '$3 == "success" { print $1; exit }' <<< "$same_commit")"
+  if [ -n "$skip_proof" ]; then
+    run=false
+    echo "Commit $GITHUB_SHA was already tested (run $skip_proof succeeded). Nothing to do."
+  fi
+  while [ "$run" = true ] && read -r id _; do
     [ -n "$id" ] || continue
     result="$(read_run "$id")"
     case "$result" in
@@ -67,7 +74,7 @@ if [ "$run" = true ]; then
   recent="$(list_runs)"
   lookups=0
   tested_sha=''
-  while read -r id sha; do
+  while read -r id sha _; do
     [ -n "$id" ] && [ "$sha" != "$tested_sha" ] || continue
     lookups=$((lookups + 1))
     [ "$lookups" -le 70 ] || break
