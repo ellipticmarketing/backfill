@@ -43,12 +43,14 @@ for log in "${logs[@]}"; do
     | LC_ALL=C tr -d '\000-\010\013-\037\177' | jq -Rsc 'rtrimstr("\n")' >> "$work/logs.jsonl" || true
 done
 
-# Values that must not leave the runner: secrets of this job and secrets that gitleaks found.
+# Values that must not leave the runner: secrets of this job, the webhook's own address and secret,
+# and secrets that gitleaks found.
 printf '%s' "${HIDE_VALUES:-}" > "$work/hide.txt"
 # The findings file is missing if the scan did not run, and incomplete if the scan was stopped.
 jq -es 'length == 1 and (.[0] | type == "array")' "$RUNNER_TEMP/gitleaks.json" > /dev/null 2>&1 \
   || echo '[]' > "$RUNNER_TEMP/gitleaks.json"
 
+export WEBHOOK_URL WEBHOOK_SECRET
 export GITHUB_REPOSITORY GITHUB_REF_NAME GITHUB_SHA GITHUB_RUN_ID GITHUB_RUN_ATTEMPT LAST_PASSED run_url
 jq -n --argjson share "$share" \
   --slurpfile steps "$work/steps.json" --slurpfile logs "$work/logs.jsonl" \
@@ -56,6 +58,8 @@ jq -n --argjson share "$share" \
   --rawfile hide "$work/hide.txt" --rawfile commits "$work/commits.txt" '
   # Secret values: whole, per line, and per word without the keys of a JSON value.
   ([$found[0][]?.Secret | strings | ., splits("\\s*\n\\s*")]
+    + [env.WEBHOOK_URL, env.WEBHOOK_SECRET | splits("\\s*\n\\s*")]
+    + [$hide | splits("\\s*\n\\s*")]
     + [$hide | gsub("\"[^\"]*\"\\s*:"; " ") | splits("\\s*\n\\s*"), splits("[\\s\"{},]+")]
     | map(select(length >= 6)) | unique | sort_by(-length)) as $values
   | def clean: reduce $values[] as $value (.; split($value) | join("***"));

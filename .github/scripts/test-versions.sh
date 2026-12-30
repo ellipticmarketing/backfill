@@ -9,8 +9,8 @@ failed=()
 failed_logs=()
 
 # Composer refuses versions with known security holes. Laravel 10 and 11 have some that will not be
-# fixed, but the package still supports them. These installs are only used for this test.
-export COMPOSER_POLICY_ADVISORIES_BLOCK=0
+# fixed, but the package still supports them. Only these test installs skip that block.
+advisory_block() { case "$1" in 10* | 11*) echo 0 ;; *) echo 1 ;; esac; }
 
 run_combination() {
   local testbench="$1" pest="$2" symfony="$3"
@@ -28,6 +28,8 @@ for combination in "$@"; do
   echo "=== PHP $php, Laravel $laravel ==="
   copy="$(mktemp -d)"
   log="$(mktemp)"
+  COMPOSER_POLICY_ADVISORIES_BLOCK="$(advisory_block "$laravel")"
+  export COMPOSER_POLICY_ADVISORIES_BLOCK
   if git archive HEAD | tar -x -C "$copy" \
     && (cd "$copy" && run_combination "$testbench" "$pest" "${symfony:-}") 2>&1 | tee "$log"; then
     echo "Passed: PHP $php, Laravel $laravel"

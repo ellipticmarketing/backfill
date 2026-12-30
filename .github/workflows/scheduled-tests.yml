@@ -67,6 +67,13 @@ jobs:
         timeout-minutes: 5
         run: composer update --prefer-dist --no-interaction --no-progress
 
+      # Setup ends here and the checks start. A run that fails above this line is repeated, at most
+      # 3 times. ci-check.sh finds this step by name. Do not rename it.
+      - name: Mark setup as finished
+        if: steps.check.outputs.run != 'false'
+        timeout-minutes: 1
+        run: echo "Testing $GITHUB_SHA"
+
       # Only reports. To fix the style, run "composer format" and commit the result.
       - name: Check code style
         if: steps.check.outputs.run != 'false'
@@ -160,11 +167,18 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
 
       - name: Scan new commits for secrets
+        id: scan
         if: ${{ !cancelled() && steps.gitleaks.outcome == 'success' }}
         timeout-minutes: 5
         env:
           LAST_SCANNED: ${{ steps.check.outputs.last_scanned }}
         run: bash .github/scripts/ci-secrets.sh
+
+      # ci-check.sh reads this step by name: without it, the next start tests the commit again.
+      - name: Mark secret scan as finished
+        if: ${{ !cancelled() && steps.scan.outputs.finished == 'true' }}
+        timeout-minutes: 1
+        run: echo "Scanned up to $GITHUB_SHA"
 
       # ci-check.sh reads the results of the next two steps by name. Do not rename them.
       - name: Mark commit as passed

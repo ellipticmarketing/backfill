@@ -23,4 +23,6 @@ if [ "$status" -eq 9 ]; then
 elif [ "$status" -ne 0 ]; then
   echo "The secret scan did not finish (gitleaks exit code $status)."
 fi
+# Only a finished scan counts. ci-check.sh has the same commits scanned again after any other end.
+case "$status" in 0 | 9) echo 'finished=true' >> "${GITHUB_OUTPUT:-/dev/null}" ;; esac
 exit "$status"
