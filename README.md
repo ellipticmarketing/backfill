@@ -725,6 +725,8 @@ The package includes a test suite using [Pest](https://pestphp.com/):
 composer test
 ```
 
+Run the tests and `vendor/bin/pint --test` locally before you merge. GitHub does not test pull requests: it tests the newest commit on `master` twice a day, with every supported PHP and Laravel version.
+
 Tests cover:
 - Authentication middleware (valid/invalid/missing tokens)
 - Subsetting & Row Limiting (Top-down exclusions & Bottom-up inclusions)
