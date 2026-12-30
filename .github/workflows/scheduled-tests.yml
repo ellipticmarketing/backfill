@@ -1,0 +1,188 @@
+name: Scheduled tests
+
+# GitHub starts schedules of this organization hours late: about 7 hours in the morning and
+# 4 hours in the evening (December 2026). These times therefore land near noon and 9pm.
+on:
+  schedule:
+    - cron: '34 5 * * *'
+      timezone: America/New_York
+    - cron: '34 17 * * *'
+      timezone: America/New_York
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Test the newest commit again, even if it was already tested
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: scheduled-tests
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    # More than all step limits together. A job limit would end the run without a report.
+    timeout-minutes: 95
+    defaults:
+      run:
+        shell: bash .github/scripts/ci-shell.sh {0}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        timeout-minutes: 5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check for new commits
+        id: check
+        timeout-minutes: 3
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FORCE: ${{ inputs.force }}
+        run: bash .github/scripts/ci-check.sh
+
+      # ---- Steps of this repository. Each one has the same "if" and its own time limit. ----
+
+      - name: Setup PHP 8.2
+        id: php82
+        if: steps.check.outputs.run != 'false'
+        timeout-minutes: 5
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite3, pdo_sqlite, bcmath, soap, intl, gd, exif, iconv, imagick, fileinfo
+          coverage: none
+
+      - name: Install dependencies for the style check
+        if: steps.check.outputs.run != 'false'
+        timeout-minutes: 5
+        run: composer update --prefer-dist --no-interaction --no-progress
+
+      # Only reports. To fix the style, run "composer format" and commit the result.
+      - name: Check code style
+        if: steps.check.outputs.run != 'false'
+        timeout-minutes: 2
+        run: vendor/bin/pint --test
+
+      # From here on a failed step does not stop the next ones, so that every version is tested.
+      # Each line is: Laravel, Testbench, Pest and, where it matters, Symfony.
+      - name: Test with PHP 8.2
+        if: ${{ !cancelled() && steps.php82.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          bash .github/scripts/test-versions.sh \
+            '10.* 8.* 2.*' \
+            '11.* 9.* 3.*' \
+            '12.* 10.* 3.*'
+
+      - name: Setup PHP 8.3
+        id: php83
+        if: ${{ !cancelled() && steps.check.outcome != 'skipped' && steps.check.outputs.run != 'false' }}
+        timeout-minutes: 5
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite3, pdo_sqlite, bcmath, soap, intl, gd, exif, iconv, imagick, fileinfo
+          coverage: none
+
+      - name: Test with PHP 8.3
+        if: ${{ !cancelled() && steps.php83.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          bash .github/scripts/test-versions.sh \
+            '10.* 8.* 2.*' \
+            '11.* 9.* 3.*' \
+            '12.* 10.* 3.*' \
+            '13.* 11.* 4.* 7.*'
+
+      - name: Setup PHP 8.4
+        id: php84
+        if: ${{ !cancelled() && steps.check.outcome != 'skipped' && steps.check.outputs.run != 'false' }}
+        timeout-minutes: 5
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite3, pdo_sqlite, bcmath, soap, intl, gd, exif, iconv, imagick, fileinfo
+          coverage: none
+
+      - name: Test with PHP 8.4
+        if: ${{ !cancelled() && steps.php84.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          bash .github/scripts/test-versions.sh \
+            '10.* 8.* 2.*' \
+            '11.* 9.* 3.*' \
+            '12.* 10.* 3.*' \
+            '13.* 11.* 5.* 8.*'
+
+      - name: Setup PHP 8.5
+        id: php85
+        if: ${{ !cancelled() && steps.check.outcome != 'skipped' && steps.check.outputs.run != 'false' }}
+        timeout-minutes: 5
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite3, pdo_sqlite, bcmath, soap, intl, gd, exif, iconv, imagick, fileinfo
+          coverage: none
+
+      - name: Test with PHP 8.5
+        if: ${{ !cancelled() && steps.php85.outcome == 'success' }}
+        timeout-minutes: 10
+        run: |
+          bash .github/scripts/test-versions.sh \
+            '13.* 11.* 5.* 8.*'
+
+      # ---- End of the steps of this repository. ----
+
+      # The secret scan also runs when a step above failed, so that both are reported.
+      - name: Install gitleaks
+        id: gitleaks
+        if: ${{ !cancelled() && steps.check.outcome != 'skipped' && steps.check.outputs.run != 'false' }}
+        timeout-minutes: 3
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          # sha256 of gitleaks_8.30.1_linux_x64.tar.gz from the release checksums file.
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/${archive}"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/$archive" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" gitleaks
+
+      - name: Scan new commits for secrets
+        if: ${{ !cancelled() && steps.gitleaks.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          LAST_SCANNED: ${{ steps.check.outputs.last_scanned }}
+        run: bash .github/scripts/ci-secrets.sh
+
+      # ci-check.sh reads the results of the next two steps by name. Do not rename them.
+      - name: Mark commit as passed
+        if: steps.check.outputs.run != 'false'
+        timeout-minutes: 1
+        run: echo "All checks passed for $GITHUB_SHA"
+
+      - name: Report failure
+        # Without a checkout there is no script to run. Such a run does not count as tested.
+        if: failure() && steps.check.outcome != 'skipped'
+        timeout-minutes: 5
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WEBHOOK_URL: ${{ secrets.T3_CI_WEBHOOK_URL }}
+          WEBHOOK_SECRET: ${{ secrets.T3_CI_WEBHOOK_SECRET }}
+          LAST_PASSED: ${{ steps.check.outputs.last_passed }}
+          # Every secret that the steps above use. The report shows *** instead of these values.
+          HIDE_VALUES: |
+            ${{ github.token }}
+        run: bash .github/scripts/ci-report.sh
