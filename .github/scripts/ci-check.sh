@@ -111,7 +111,11 @@ if [ "$run" = true ]; then
     case "$verdict" in
       passed) last_passed="$sha"; break ;;
       failed) done_sha="$sha" ;;
-      incomplete | unreported) tries=$((tries + 1)); [ "$tries" -lt "$MAX_TRIES" ] || done_sha="$sha" ;;
+      incomplete | unreported)
+        # A manual run that did not finish or report makes the next starts test the commit again.
+        if [ "$sha" = "$done_sha" ]; then done_sha=''; tries=0; fi
+        tries=$((tries + 1))
+        [ "$tries" -lt "$MAX_TRIES" ] || done_sha="$sha" ;;
     esac
   done <<< "$recent"
   echo "Testing $GITHUB_SHA. Last passed: ${last_passed:-unknown}. Last scanned: ${last_scanned:-unknown}."

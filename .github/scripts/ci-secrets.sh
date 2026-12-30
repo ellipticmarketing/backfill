@@ -2,13 +2,16 @@
 # Scans every commit since the last scanned one. Prints where a secret is, never the secret.
 set -euo pipefail
 
-base="${LAST_SCANNED:-}"
-if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2> /dev/null; then
-  range="$base..HEAD"
-else
-  # First run, or the history was rewritten. Older history is not scanned.
-  range='--since=14.days HEAD'
-fi
+# Start after the last scanned commit. If that is unknown (first run, or the older runs could not be
+# read), start after SCAN_START, a fixed commit whose history was checked when this was set up. If
+# neither is part of this history any more, scan all of it. No commit is ever left out by its age.
+range=HEAD
+for base in "${LAST_SCANNED:-}" "${SCAN_START:-}"; do
+  if [ -n "$base" ] && git merge-base --is-ancestor "$base" HEAD 2> /dev/null; then
+    range="$base..HEAD"
+    break
+  fi
+done
 echo "Scanning commits: $range"
 
 # The file holds the found values, so that ci-report.sh can remove them from the report.

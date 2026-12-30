@@ -189,6 +189,8 @@ jobs:
         timeout-minutes: 5
         env:
           LAST_SCANNED: ${{ steps.check.outputs.last_scanned }}
+          # Used when no earlier scan is known. The commits up to here were scanned at setup.
+          SCAN_START: a7e835fa6fb5e9e1cc639342f76bff53308586f3
         run: bash .github/scripts/ci-secrets.sh
 
       # ci-check.sh reads this step by name: without it, the next start tests the commit again.
